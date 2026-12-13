@@ -1,0 +1,435 @@
+"""ThaliScan - Streamlit app (fresh green card design).
+
+Run locally from the ThaliScan project folder:
+    .venv/bin/python -m streamlit run app.py
+"""
+import base64
+import hashlib
+from io import BytesIO
+
+import streamlit as st
+from PIL import Image, UnidentifiedImageError
+
+from thaliscan_core import ThaliScan, MODEL_PATH
+
+st.set_page_config(page_title="ThaliScan", page_icon="🥗", layout="centered")
+
+DIET = {
+    "veg": ("#2e9e4f", "Veg"),
+    "non-veg": ("#d64532", "Non-veg"),
+    "egg": ("#e58a1f", "Egg"),
+    "either": ("#8a6d3b", "Veg or non-veg"),
+}
+MACRO_COLORS = {"Protein": "#5aa9e6", "Carbs": "#f2b134", "Fat": "#e8573f"}
+
+# ------------------------------------------------------------------ style
+THEMES = {
+    "light": {
+        "bg": "#f4f8ef", "glow1": "#dcefc8", "glow2": "#fde7d3", "card": "#ffffff", "text": "#1f2a1f",
+        "muted": "#8a9781", "soft": "#f1f7ea", "soft_text": "#2b4a2f", "soft_border": "#d9e6cf", "strip": "#f6f9f2",
+        "track": "#eef2ea", "accent": "#3d8b4f", "accent_soft": "#e8f3dd", "dark_btn": "#1f2a1f", "dark_btn_text": "#ffffff",
+        "warn_bg": "#fff1e6", "warn_text": "#b5541b", "grey_bg": "#f5f5f2", "grey_text": "#6b6b63",
+        "plate_ring": "#f4f1ea", "shadow": "rgba(61,96,40,0.10)", "plate_shadow": "rgba(31,42,31,0.25)",
+        "input_bg": "#f6f9f2", "border": "#e2eadb",
+    },
+    "dark": {
+        "bg": "#0f1511", "glow1": "#1d3324", "glow2": "#33261c", "card": "#18211b", "text": "#eef3ea",
+        "muted": "#93a38b", "soft": "#223026", "soft_text": "#cfe6c4", "soft_border": "#2f4234", "strip": "#1f2a22",
+        "track": "#2a362d", "accent": "#6cc283", "accent_soft": "#243a2a", "dark_btn": "#6cc283", "dark_btn_text": "#0f1511",
+        "warn_bg": "#3a2618", "warn_text": "#f2a571", "grey_bg": "#252b27", "grey_text": "#b5bdb0",
+        "plate_ring": "#253028", "shadow": "rgba(0,0,0,0.45)", "plate_shadow": "rgba(0,0,0,0.6)",
+        "input_bg": "#1f2a22", "border": "#2f3b32",
+    },
+}
+
+
+def theme_css(t):
+    return f"""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"], .stApp, button, input, textarea {{font-family: 'Plus Jakarta Sans', sans-serif !important;}}
+.stApp {{background: radial-gradient(1200px 600px at 10% -10%, {t['glow1']} 0%, transparent 60%),
+                    radial-gradient(900px 500px at 110% 10%, {t['glow2']} 0%, transparent 55%), {t['bg']};
+        color: {t['text']};}}
+header[data-testid="stHeader"] {{background: transparent;}}
+.block-container {{max-width: 720px; padding-top: 3rem; padding-bottom: 4rem;}}
+#MainMenu, footer {{visibility: hidden;}}
+.stApp p, .stApp li, .stApp label, .stMarkdown, [data-testid="stWidgetLabel"] {{color: {t['text']};}}
+
+.ts-hello {{font-size: 0.95rem; color: {t['muted']}; margin: 0;}}
+.ts-title {{font-size: 2.1rem; font-weight: 800; color: {t['text']}; letter-spacing: -0.6px; line-height: 1.15; margin: 0.1rem 0 1.1rem;}}
+.ts-title span {{color: {t['accent']};}}
+
+/* cards: st.container(key="card_...") */
+[class*="st-key-card_"] {{background: {t['card']}; border-radius: 26px; box-shadow: 0 10px 30px {t['shadow']};
+    padding: 1.1rem 1.2rem 1.2rem; margin-bottom: 0.4rem;}}
+
+/* Streamlit widgets follow the chosen theme */
+[data-testid="stFileUploaderDropzone"], [data-testid="stFileUploader"] section {{background: {t['input_bg']} !important;
+    border-color: {t['border']} !important; color: {t['text']} !important;}}
+[data-testid="stFileUploader"] *, [data-testid="stCameraInput"] * {{color: {t['text']};}}
+[data-testid="stFileUploaderFile"], [data-testid="stFileChip"] {{background: {t['soft']} !important;}}
+[data-testid="stCameraInput"] > div {{background: {t['input_bg']}; border-color: {t['border']};}}
+div[data-baseweb="select"] > div {{background: {t['input_bg']} !important; border-color: {t['border']} !important;
+    color: {t['text']} !important;}}
+div[data-baseweb="select"] input, div[data-baseweb="select"] span, div[data-baseweb="select"] svg {{color: {t['text']} !important;
+    fill: {t['text']} !important;}}
+div[data-baseweb="popover"] ul, div[data-baseweb="popover"] li, div[data-baseweb="menu"] {{background: {t['card']} !important;
+    color: {t['text']} !important;}}
+div[data-baseweb="popover"] li:hover {{background: {t['soft']} !important;}}
+[data-testid="stPopoverBody"] {{background: {t['card']} !important; border: 1px solid {t['border']} !important;}}
+[data-testid="stExpander"] details {{background: {t['card']}; border-color: {t['border']}; border-radius: 18px;}}
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary * {{color: {t['text']} !important;}}
+[data-testid="stToast"] {{background: {t['card']} !important; color: {t['text']} !important;}}
+[data-testid="stSlider"] [data-testid="stTickBarMin"], [data-testid="stSlider"] [data-testid="stTickBarMax"],
+[data-testid="stSliderThumbValue"] {{color: {t['muted']} !important;}}
+[data-testid="stSpinner"] * {{color: {t['text']} !important;}}
+[data-testid="stAlert"] {{background: {t['soft']} !important; color: {t['text']} !important;}}
+[data-testid="stButtonGroup"] button {{background: {t['soft']}; color: {t['soft_text']}; border-color: {t['soft_border']};
+    border-radius: 999px !important;}}
+[data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[kind*="Active"] {{
+    background: {t['accent_soft']}; color: {t['accent']}; border-color: {t['accent']};}}
+
+/* buttons */
+.stButton > button, [data-testid="stPopover"] button {{border-radius: 999px; border: 1px solid {t['soft_border']};
+    background: {t['soft']}; color: {t['soft_text']}; font-weight: 600; padding: 0.35rem 1rem;}}
+.stButton > button:hover, [data-testid="stPopover"] button:hover {{border-color: {t['accent']}; color: {t['accent']};
+    background: {t['accent_soft']};}}
+.st-key-add_today button {{background: {t['dark_btn']}; color: {t['dark_btn_text']}; border: none; padding: 0.7rem 1.4rem;
+    font-size: 1rem;}}
+.st-key-add_today button:hover {{background: {t['accent']}; color: {t['dark_btn_text']};}}
+.st-key-minus button, .st-key-plus button {{width: 46px; height: 46px; padding: 0; font-size: 1.4rem;
+    background: {t['dark_btn']}; color: {t['dark_btn_text']}; border: none;}}
+.st-key-minus button:hover, .st-key-plus button:hover {{background: {t['accent']}; color: {t['dark_btn_text']};}}
+.st-key-theme_toggle {{align-items: flex-end;}}
+.stButton > button p, .stButton > button span, [data-testid="stPopover"] button p {{color: inherit !important;}}
+.st-key-minus button p, .st-key-plus button p {{font-size: 1.6rem !important; line-height: 1 !important; font-weight: 600;}}
+
+/* portion stepper stays on one row, also on phones */
+.st-key-stepper [data-testid="stHorizontalBlock"] {{flex-wrap: nowrap !important; align-items: center;}}
+.st-key-stepper [data-testid="stColumn"] {{min-width: 0 !important; width: auto !important; flex: 0 0 auto !important;}}
+.st-key-stepper [data-testid="stColumn"]:nth-child(2) {{flex: 1 1 auto !important;}}
+.st-key-pick_other {{align-items: center;}}
+
+/* hero */
+.ts-plate {{width: 210px; height: 210px; border-radius: 50%; overflow: hidden; margin: 0.6rem auto 0.4rem;
+    box-shadow: 0 18px 36px {t['plate_shadow']}, 0 0 0 10px {t['plate_ring']};}}
+.ts-plate img {{width: 100%; height: 100%; object-fit: cover;}}
+.ts-kicker {{text-align: center; color: {t['muted']}; font-weight: 700; font-size: 0.78rem; letter-spacing: 1.5px;
+    text-transform: uppercase; margin-top: 0.9rem;}}
+.ts-dish {{text-align: center; font-size: 2rem; font-weight: 800; color: {t['text']}; letter-spacing: -0.5px; margin: 0.1rem 0 0.4rem;}}
+.ts-chips {{text-align: center; margin-bottom: 0.4rem;}}
+.ts-chip {{display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.75rem; border-radius: 999px;
+    font-size: 0.82rem; font-weight: 600; margin: 0.15rem; background: {t['soft']}; color: {t['soft_text']};}}
+.ts-chip.warn {{background: {t['warn_bg']}; color: {t['warn_text']};}}
+.ts-chip.soft {{background: {t['grey_bg']}; color: {t['grey_text']}; font-weight: 500;}}
+.ts-dot {{width: 10px; height: 10px; border-radius: 2px; border: 2px solid currentColor; display: inline-flex;
+    align-items: center; justify-content: center;}}
+.ts-dot::after {{content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor;}}
+
+/* macro strip */
+.ts-strip {{display: flex; align-items: flex-end; justify-content: space-between; background: {t['strip']}; border-radius: 20px;
+    padding: 0.9rem 1.1rem; margin: 0.4rem 0;}}
+.ts-strip .lbl {{font-size: 0.72rem; color: {t['muted']}; letter-spacing: 1px; text-transform: uppercase;}}
+.ts-strip .big {{font-size: 1.9rem; font-weight: 800; color: {t['text']}; line-height: 1.1;}}
+.ts-strip .val {{font-size: 1.05rem; font-weight: 700; color: {t['text']}; opacity: 0.85;}}
+.ts-portion {{text-align: center; font-weight: 700; font-size: 1.05rem; color: {t['text']}; padding-top: 0.55rem;}}
+.ts-portion small {{display: block; font-weight: 500; color: {t['muted']}; font-size: 0.78rem;}}
+.ts-note {{color: {t['muted']}; font-size: 0.8rem; line-height: 1.45;}}
+.ts-section {{font-weight: 700; color: {t['text']}; font-size: 1.02rem; margin: 0.2rem 0 0.4rem;}}
+.ts-bar {{height: 8px; border-radius: 4px; background: {t['track']}; overflow: hidden; margin: 0.2rem 0 0.6rem;}}
+.ts-bar > div {{height: 100%; border-radius: 4px; background: {t['accent']};}}
+.ts-row {{display: flex; justify-content: space-between; font-size: 0.9rem; color: {t['text']};}}
+.ts-empty {{text-align: center; padding: 1.2rem 0.5rem 0.6rem;}}
+.ts-empty .emoji {{font-size: 3rem;}}
+.ts-empty h3 {{margin: 0.3rem 0; color: {t['text']};}}
+.ts-log {{display: flex; justify-content: space-between; padding: 0.45rem 0; border-bottom: 1px dashed {t['border']};
+    font-size: 0.92rem; color: {t['text']};}}
+</style>
+"""
+
+
+# ------------------------------------------------------------------ helpers
+@st.cache_resource(show_spinner="Warming up the ThaliScan model ...")
+def load_scanner():
+    return ThaliScan()
+
+
+def plate_html(image):
+    buf = BytesIO()
+    image.save(buf, "JPEG", quality=88)
+    data = base64.b64encode(buf.getvalue()).decode()
+    return f"<div class='ts-plate'><img src='data:image/jpeg;base64,{data}'></div>"
+
+
+def ring_svg(parts, center_top, center_bottom, size=150, stroke=16):
+    """Donut chart. parts = [(value, colour), ...]. Uses the active theme T for track and text."""
+    r = (size - stroke) / 2
+    circ = 2 * 3.14159 * r
+    total = sum(v for v, _ in parts) or 1
+    offset, arcs = 0.0, ""
+    for value, color in parts:
+        length = circ * value / total
+        if length > 0:
+            arcs += (f"<circle cx='{size/2}' cy='{size/2}' r='{r}' fill='none' stroke='{color}' stroke-width='{stroke}' "
+                     f"stroke-dasharray='{length:.2f} {circ - length:.2f}' stroke-dashoffset='{-offset:.2f}' "
+                     f"stroke-linecap='butt' transform='rotate(-90 {size/2} {size/2})'/>")
+        offset += length
+    return (f"<svg width='{size}' height='{size}' viewBox='0 0 {size} {size}'>"
+            f"<circle cx='{size/2}' cy='{size/2}' r='{r}' fill='none' stroke='{T['track']}' stroke-width='{stroke}'/>{arcs}"
+            f"<text x='50%' y='47%' text-anchor='middle' font-size='22' font-weight='800' fill='{T['text']}' "
+            f"font-family='Plus Jakarta Sans, sans-serif'>{center_top}</text>"
+            f"<text x='50%' y='62%' text-anchor='middle' font-size='11' fill='{T['muted']}' "
+            f"font-family='Plus Jakarta Sans, sans-serif'>{center_bottom}</text></svg>")
+
+
+def amounts(info, grams):
+    f = grams / 100.0
+    val = lambda k: None if info.get(k) is None else float(info[k]) * f
+    return {"kcal": val("kcal_100g"), "Protein": val("protein_100g"), "Carbs": val("carbs_100g"),
+            "Fat": val("fat_100g"), "Fibre": val("fibre_100g")}
+
+
+def fmt(v, unit="g"):
+    return "–" if v is None else (f"{v:.0f}" if unit == "kcal" else f"{v:.1f}{unit}")
+
+
+# ------------------------------------------------------------------ state
+ss = st.session_state
+ss.setdefault("log", [])
+ss.setdefault("goal", 2000)
+ss.setdefault("image_key", None)
+ss.setdefault("override", None)
+ss.setdefault("portion", None)
+if "dark" not in ss:            # start from the browser / phone setting
+    try:
+        ss.dark = (st.context.theme.type == "dark")
+    except Exception:  # noqa: BLE001
+        ss.dark = False
+
+# ------------------------------------------------------------------ header
+head_l, head_r = st.columns([4, 1.3], vertical_alignment="top")
+with head_r:
+    with st.container(key="theme_toggle"):
+        st.toggle("🌙 Dark", key="dark")
+T = THEMES["dark" if ss.dark else "light"]
+st.markdown(theme_css(T), unsafe_allow_html=True)
+head_l.markdown("<div class='ts-hello'>🥗 ThaliScan</div>"
+                "<div class='ts-title'>What's on your <span>plate</span> today?</div>", unsafe_allow_html=True)
+
+if not MODEL_PATH.exists():
+    st.error("The trained model is missing: models/thaliscan_cnn.keras. Run train.py first.")
+    st.stop()
+try:
+    scanner = load_scanner()
+except Exception as exc:  # noqa: BLE001
+    st.error(f"Could not load the model: {exc}")
+    st.stop()
+
+# ------------------------------------------------------------------ input card
+with st.container(key="card_input"):
+    mode = st.segmented_control("Input", ["📷  Camera", "🖼️  Upload"], default="🖼️  Upload",
+                                label_visibility="collapsed", key="mode")
+    if mode == "📷  Camera":
+        source = st.camera_input("Snap one dish", label_visibility="collapsed")
+    else:
+        source = st.file_uploader("Photo of one dish", type=["jpg", "jpeg", "png", "webp"],
+                                  label_visibility="collapsed")
+    st.markdown("<span class='ts-note'>One dish per photo, close up, in good light.</span>", unsafe_allow_html=True)
+
+
+def today_card():
+    if not ss.log:
+        return
+    with st.container(key="card_today"):
+        total = sum(item["kcal"] or 0 for item in ss.log)
+        c1, c2 = st.columns([1, 1.4], vertical_alignment="center")
+        with c1:
+            left = max(ss.goal - total, 0)
+            st.markdown(ring_svg([(total, T["accent"]), (left, T["track"])], f"{total:.0f}",
+                                 f"of {ss.goal} kcal"), unsafe_allow_html=True)
+        with c2:
+            st.markdown("<div class='ts-section'>Today</div>", unsafe_allow_html=True)
+            for i, item in enumerate(ss.log):
+                kcal = "kcal n/a" if item["kcal"] is None else f"{item['kcal']:.0f} kcal"
+                st.markdown(f"<div class='ts-log'><span>{item['name']}</span><span>{kcal}</span></div>",
+                            unsafe_allow_html=True)
+            b1, b2 = st.columns(2)
+            if b1.button("Undo last", key="undo", width="stretch"):
+                ss.log.pop()
+                st.rerun()
+            if b2.button("Clear day", key="clear", width="stretch"):
+                ss.log = []
+                st.rerun()
+        ss.goal = st.slider("Daily goal (kcal)", 1200, 3500, ss.goal, 50, key="goal_slider")
+        st.markdown("<span class='ts-note'>Today's list lives in this browser tab only and resets when you "
+                    "reload.</span>", unsafe_allow_html=True)
+
+
+if source is None:
+    today_card()
+    st.stop()
+
+raw = source.getvalue()
+key = hashlib.sha1(raw).hexdigest()
+if key != ss.image_key:                     # new photo -> reset choices
+    ss.image_key, ss.override, ss.portion = key, None, None
+
+try:
+    image = Image.open(BytesIO(raw))
+    image.load()
+except (UnidentifiedImageError, OSError):
+    st.error("That file could not be read as an image. Please try a JPG or PNG photo.")
+    st.stop()
+
+with st.spinner("Looking at your food ..."):
+    result = scanner.predict(image)
+
+dish = ss.override or (result.dish if result.kind == "dish" else None)
+
+# ------------------------------------------------------------------ result card
+with st.container(key="card_result"):
+    st.markdown(plate_html(scanner.model_view(image, 420)), unsafe_allow_html=True)
+
+    if dish:
+        info = scanner.info(dish) or {}
+        kicker = "You picked" if ss.override else "Looks like"
+        st.markdown(f"<div class='ts-kicker'>{kicker}</div><div class='ts-dish'>{scanner.display_name(dish)}</div>",
+                    unsafe_allow_html=True)
+        color, label = DIET.get(info.get("diet"), ("#8a9781", "Diet unknown"))
+        chips = f"<span class='ts-chip' style='color:{color}'><span class='ts-dot'></span>{label}</span>"
+        if not ss.override:
+            chips += f"<span class='ts-chip soft'>{result.confidence * 100:.0f}% sure</span>"
+        chips += "".join(f"<span class='ts-chip warn'>{t}</span>" for t in scanner.split_tags(info.get("contains")))
+        chips += "".join(f"<span class='ts-chip soft'>may have {t}</span>"
+                         for t in scanner.split_tags(info.get("may_contain")))
+        st.markdown(f"<div class='ts-chips'>{chips}</div>", unsafe_allow_html=True)
+    else:
+        if result.kind == "not_food":
+            emoji, head, text = "🙈", "That's not food", "ThaliScan only recognises dishes. Try a photo of a plate."
+        elif result.kind == "other_food":
+            emoji, head, text = "🤔", "Tasty, but new to me", "This dish isn't one ThaliScan has learned yet."
+        else:
+            emoji, head, text = "🧐", "Not sure", "Try a closer, brighter photo of a single dish."
+        st.markdown(f"<div class='ts-empty'><div class='emoji'>{emoji}</div><h3>{head}</h3>"
+                    f"<span class='ts-note'>{text}</span></div>", unsafe_allow_html=True)
+
+    # "Not right?" / "Is it one of these?" -> tap to choose
+    options = [name for name, p in result.top
+               if name not in ("not_food", "other_food") and name != dish and p >= 0.05]
+    if result.kind == "unsure":
+        options = [s for s in result.suggestions if s != dish] or options
+    if options:
+        prompt = "Not right? Tap the dish:" if dish else "Is it one of these?"
+        st.markdown(f"<div class='ts-note' style='text-align:center;margin-top:0.4rem'>{prompt}</div>",
+                    unsafe_allow_html=True)
+        cols = st.columns(len(options) + (1 if ss.override else 0))
+        for col, name in zip(cols, options):
+            prob = dict(result.top).get(name)
+            label = scanner.display_name(name) + (f"  ·  {prob * 100:.0f}%" if prob else "")
+            if col.button(label, key=f"pick_{name}", width="stretch"):
+                ss.override, ss.portion = name, None
+                st.rerun()
+        if ss.override and cols[-1].button("↺ Model's answer", key="reset_pick", width="stretch"):
+            ss.override, ss.portion = None, None
+            st.rerun()
+
+    with st.container(key="pick_other"):
+        with st.popover("Something else? Choose the dish", width="content"):
+            all_dishes = sorted((n for n in scanner.output_names if n not in ("not_food", "other_food")),
+                                key=scanner.display_name)
+            def apply_choice():
+                if ss.get("dish_choice"):
+                    ss.override, ss.portion = ss.dish_choice, None
+                ss.dish_choice = None          # clear the picker so it doesn't re-apply later
+
+            st.selectbox("Dish", all_dishes, index=None, format_func=scanner.display_name, key="dish_choice",
+                         placeholder="Search dishes ...", label_visibility="collapsed", on_change=apply_choice)
+
+# ------------------------------------------------------------------ nutrition card
+if dish:
+    info = scanner.info(dish) or {}
+    with st.container(key="card_nutrition"):
+        if scanner.has_nutrition(info):
+            if scanner.has_serving(info):
+                serving_g = float(info["serving_g"])
+                unit = info.get("serving_unit") or "serving"
+                step, default, lo, hi = 0.5, 1.0, 0.5, 10.0
+            else:
+                serving_g, unit = 1.0, "g"
+                step, default, lo, hi = 25.0, 100.0, 25.0, 1000.0
+            if ss.portion is None:
+                ss.portion = default
+
+            stepper = st.container(key="stepper")
+            m1, m2, m3 = stepper.columns([1, 5, 1], vertical_alignment="center")
+            if m1.button("−", key="minus"):
+                ss.portion = max(lo, ss.portion - step)
+                st.rerun()
+            if m3.button("+", key="plus"):
+                ss.portion = min(hi, ss.portion + step)
+                st.rerun()
+            grams = ss.portion * serving_g
+            if unit == "g":
+                m2.markdown(f"<div class='ts-portion'>{grams:.0f} g<small>no reliable serving size, so by weight"
+                            f"</small></div>", unsafe_allow_html=True)
+            else:
+                count = f"{ss.portion:g}"
+                units = unit if ss.portion == 1 or unit.endswith("s") else unit + "s"
+                m2.markdown(f"<div class='ts-portion'>{count} {units}<small>≈ {grams:.0f} g</small></div>",
+                            unsafe_allow_html=True)
+
+            a = amounts(info, grams)
+            st.markdown(
+                "<div class='ts-strip'>"
+                f"<div><div class='lbl'>Portion</div><div class='big'>{fmt(a['kcal'], 'kcal')} kcal</div></div>"
+                f"<div><div class='lbl'>Fat</div><div class='val'>{fmt(a['Fat'])}</div></div>"
+                f"<div><div class='lbl'>Carb</div><div class='val'>{fmt(a['Carbs'])}</div></div>"
+                f"<div><div class='lbl'>Prot</div><div class='val'>{fmt(a['Protein'])}</div></div>"
+                "</div>", unsafe_allow_html=True)
+
+            c1, c2 = st.columns([1, 1.3], vertical_alignment="center")
+            energy = {k: (a[k] or 0) * (9 if k == "Fat" else 4) for k in ("Protein", "Carbs", "Fat")}
+            with c1:
+                st.markdown(ring_svg([(energy[k], MACRO_COLORS[k]) for k in energy], fmt(a["kcal"], "kcal"), "kcal"),
+                            unsafe_allow_html=True)
+            with c2:
+                total = sum(energy.values()) or 1
+                for k in ("Protein", "Carbs", "Fat"):
+                    share = 100 * energy[k] / total
+                    st.markdown(f"<div class='ts-row'><span>● <b style='color:{MACRO_COLORS[k]}'>{k}</b></span>"
+                                f"<span>{share:.0f}% of kcal</span></div>"
+                                f"<div class='ts-bar'><div style='width:{share:.1f}%;background:{MACRO_COLORS[k]}'>"
+                                f"</div></div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='ts-row'><span>Fibre</span><span>{fmt(a['Fibre'])}</span></div>",
+                            unsafe_allow_html=True)
+
+            src = f"{info.get('source')} · {info.get('source_name')}"
+            if info.get("match") in ("approximate", "partial"):
+                src += f" ({info.get('match')} match: {info.get('note')})"
+            st.markdown(f"<div class='ts-note'>Estimate from {src}. A photo can't measure portion size and recipes "
+                        "differ, so this isn't dietary advice. Allergens are from a typical recipe; if you have an "
+                        "allergy, check with whoever made the food.</div>", unsafe_allow_html=True)
+            log_kcal = a["kcal"]
+        else:
+            reason = info.get("note") or "no reliable data in INDB or UK CoFID"
+            st.markdown(f"<div class='ts-section'>Nutrition</div><span class='ts-note'>Not available for this dish "
+                        f"({reason}). Allergens shown above are from a typical recipe.</span>",
+                        unsafe_allow_html=True)
+            grams, log_kcal = None, None
+
+        if st.button("＋  Add to today", key="add_today", width="stretch"):
+            ss.log.append({"name": scanner.display_name(dish), "kcal": log_kcal})
+            st.toast(f"Added {scanner.display_name(dish)}", icon="✅")
+            st.rerun()
+
+today_card()
+
+with st.expander("About ThaliScan"):
+    st.markdown(
+        "- A convolutional neural network trained from scratch on 38 Indian dishes (Khana dataset), plus "
+        "'other food' and 'not food' examples. Chicken, margherita and paneer pizza are shown together as "
+        "'Pizza', because the model cannot reliably tell the toppings apart.\n"
+        "- Nutrition: Indian Nutrient Databank (INDB 2024.11) and UK CoFID 2021, per 100 g, checked for "
+        "plausibility. Diet and allergen tags come from typical recipes.\n"
+        "- Predictions can be wrong, especially for similar-looking dishes. Tap the right dish if it is.")

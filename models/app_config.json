@@ -1,0 +1,11 @@
+{
+  "confidence_threshold": 0.5,
+  "groups": {
+    "pizza": [
+      "chicken_pizza",
+      "margherita_pizza",
+      "paneer_pizza"
+    ]
+  },
+  "suggestion_min": 0.1
+}

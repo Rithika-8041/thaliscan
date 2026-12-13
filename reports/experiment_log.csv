@@ -1,0 +1,2 @@
+timestamp,image_size,epochs_run,best_epoch,best_val_accuracy,test_accuracy,test_top3,test_macro_f1,dish_accuracy,unknown_caught,dishes_wrongly_rejected,tensorflow
+2026-12-13T15:03:35,128,47,39,77.41,78.22,92.43,77.81,79.68,51.75,1.8,2.22.0

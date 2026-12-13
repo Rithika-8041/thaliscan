@@ -1,0 +1,39 @@
+DECISION 1 - merge similar classes (validation split)
+
+  pizza: 28.6% of 426 pizza photos were predicted as a different pizza type (rule: merge if > 20%) -> MERGE
+
+DECISION 2 - confidence threshold (validation split)
+  Rule: lowest threshold where >= 90% of named dishes are correct AND
+        >= 60% of real dish photos still get a name.
+  'named right' = of the dishes the app names, how many are correct
+  'dish named/right/unsure/rej.' = share of real dish photos
+  'unknown caught' = other_food/not_food photos shown as not food / unknown / not sure
+
+  thr named right dish named dish right dish unsure dish rej. unknown caught unknown named
+ 0.30       85.3%      93.1%      79.5%        5.7%      1.2%          62.3%         37.7%
+ 0.35       86.7%      90.5%      78.5%        8.6%      0.9%          66.5%         33.5%
+ 0.40       87.8%      88.0%      77.3%       11.3%      0.6%          70.1%         29.9%
+ 0.45       89.3%      84.8%      75.7%       14.7%      0.6%          72.5%         27.5%
+ 0.50       90.5%      82.1%      74.3%       17.5%      0.4%          75.4%         24.6%
+ 0.55       91.8%      79.0%      72.5%       20.8%      0.3%          81.3%         18.7%
+ 0.60       92.7%      75.9%      70.4%       23.9%      0.2%          84.5%         15.5%
+ 0.65       93.5%      72.9%      68.2%       26.9%      0.1%          89.8%         10.2%
+ 0.70       94.2%      69.4%      65.4%       30.5%      0.1%          92.3%          7.7%
+ 0.75       95.3%      65.0%      62.0%       34.8%      0.1%          92.6%          7.4%
+ 0.80       96.1%      60.0%      57.7%       39.9%      0.1%          93.3%          6.7%
+ 0.85       97.3%      53.0%      51.6%       46.9%      0.1%          94.0%          6.0%
+ 0.90       98.1%      42.9%      42.0%       57.1%      0.1%          96.1%          3.9%
+ 0.95       98.8%      19.8%      19.5%       80.2%      0.0%          98.9%          1.1%
+
+  -> chosen threshold: 0.50  (meets both conditions)
+
+FINAL TEST RESULTS (5,720 test images; settings chosen on validation only)
+
+  Top-1 accuracy, original 40 classes:            78.2%
+  Top-1 accuracy, after merging pizza:        80.7%
+  With threshold 0.50:
+    named dishes that are correct:                90.8%
+    real dish photos named correctly:             74.0%
+    real dish photos -> 'not sure':               18.1%
+    real dish photos wrongly rejected as unknown: 0.4%
+    unknown photos caught (unknown or not sure):  69.2%   (before calibration: 51.7%)

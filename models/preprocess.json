@@ -1,0 +1,6 @@
+{
+  "image_size": 128,
+  "crop": "center square (crop_to_aspect_ratio=True)",
+  "input_range": "0-255 RGB floats (the model rescales internally)",
+  "interpolation": "bilinear"
+}

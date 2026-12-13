@@ -1,0 +1,6 @@
+tensorflow==2.22.0
+keras==3.16.0
+streamlit==1.68.0
+numpy
+pandas
+pillow

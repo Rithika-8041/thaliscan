@@ -1,0 +1,15 @@
+# Large or local-only files: never upload
+.venv/
+data/
+dataset/
+dataset_v2/
+training_work/
+my_photos/
+__pycache__/
+*.pyc
+*.xlsx
+*.zip
+*.tar.gz
+.DS_Store
+reports/dataset_v2_grid.png
+reports/subset_grid.png

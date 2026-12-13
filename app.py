@@ -1,16 +1,22 @@
-"""ThaliScan - Streamlit app (fresh green card design).
+"""ThaliScan - Streamlit app: 3D home page + scanner (light / dark).
 
 Run locally from the ThaliScan project folder:
     .venv/bin/python -m streamlit run app.py
 """
 import base64
 import hashlib
+import json
 from io import BytesIO
+from pathlib import Path
 
+import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image, UnidentifiedImageError
 
-from thaliscan_core import ThaliScan, MODEL_PATH
+from thaliscan_core import ThaliScan, MODEL_PATH, DISH_INFO_PATH
+
+HERO_3D_PATH = Path(__file__).resolve().parent / "hero3d.html"
 
 st.set_page_config(page_title="ThaliScan", page_icon="🥗", layout="centered")
 
@@ -30,7 +36,7 @@ THEMES = {
         "track": "#eef2ea", "accent": "#3d8b4f", "accent_soft": "#e8f3dd", "dark_btn": "#1f2a1f", "dark_btn_text": "#ffffff",
         "warn_bg": "#fff1e6", "warn_text": "#b5541b", "grey_bg": "#f5f5f2", "grey_text": "#6b6b63",
         "plate_ring": "#f4f1ea", "shadow": "rgba(61,96,40,0.10)", "plate_shadow": "rgba(31,42,31,0.25)",
-        "input_bg": "#f6f9f2", "border": "#e2eadb",
+        "input_bg": "#f6f9f2", "border": "#e2eadb", "cta_bg": "#3d8b4f", "cta_text": "#ffffff", "gold": "#e8962a",
     },
     "dark": {
         "bg": "#0f1511", "glow1": "#1d3324", "glow2": "#33261c", "card": "#18211b", "text": "#eef3ea",
@@ -38,12 +44,13 @@ THEMES = {
         "track": "#2a362d", "accent": "#6cc283", "accent_soft": "#243a2a", "dark_btn": "#6cc283", "dark_btn_text": "#0f1511",
         "warn_bg": "#3a2618", "warn_text": "#f2a571", "grey_bg": "#252b27", "grey_text": "#b5bdb0",
         "plate_ring": "#253028", "shadow": "rgba(0,0,0,0.45)", "plate_shadow": "rgba(0,0,0,0.6)",
-        "input_bg": "#1f2a22", "border": "#2f3b32",
+        "input_bg": "#1f2a22", "border": "#2f3b32", "cta_bg": "#6cc283", "cta_text": "#0f1511", "gold": "#f2b134",
     },
 }
 
 
-def theme_css(t):
+def theme_css(t, page):
+    width = 1120 if page == "home" else 720
     return f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -51,13 +58,13 @@ html, body, [class*="css"], .stApp, button, input, textarea {{font-family: 'Plus
 .stApp {{background: radial-gradient(1200px 600px at 10% -10%, {t['glow1']} 0%, transparent 60%),
                     radial-gradient(900px 500px at 110% 10%, {t['glow2']} 0%, transparent 55%), {t['bg']};
         color: {t['text']};}}
-header[data-testid="stHeader"] {{background: transparent;}}
-.block-container {{max-width: 720px; padding-top: 3rem; padding-bottom: 4rem;}}
-#MainMenu, footer {{visibility: hidden;}}
+/* no Streamlit top bar (Share / star / edit / GitHub), no footer */
+header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
+[data-testid="stStatusWidget"], #MainMenu, footer {{display: none !important;}}
+.block-container {{max-width: {width}px; padding-top: 1.4rem; padding-bottom: 4rem;}}
 .stApp p, .stApp li, .stApp label, .stMarkdown, [data-testid="stWidgetLabel"] {{color: {t['text']};}}
 
-.ts-hello {{font-size: 0.95rem; color: {t['muted']}; margin: 0;}}
-.ts-title {{font-size: 2.1rem; font-weight: 800; color: {t['text']}; letter-spacing: -0.6px; line-height: 1.15; margin: 0.1rem 0 1.1rem;}}
+.ts-title {{font-size: 2.1rem; font-weight: 800; color: {t['text']}; letter-spacing: -0.6px; line-height: 1.15; margin: 0.3rem 0 1.1rem;}}
 .ts-title span {{color: {t['accent']};}}
 
 /* cards: st.container(key="card_...") */
@@ -70,6 +77,25 @@ header[data-testid="stHeader"] {{background: transparent;}}
 [data-testid="stFileUploader"] *, [data-testid="stCameraInput"] * {{color: {t['text']};}}
 [data-testid="stFileUploaderFile"], [data-testid="stFileChip"] {{background: {t['soft']} !important;}}
 [data-testid="stCameraInput"] > div {{background: {t['input_bg']}; border-color: {t['border']};}}
+[data-testid="stFileUploaderDropzone"] {{border: 2px dashed {t['soft_border']} !important; border-radius: 20px !important;
+    padding: 1.2rem 1.1rem !important; transition: border-color .2s, background .2s;}}
+[data-testid="stFileUploaderDropzone"]:hover {{border-color: {t['accent']} !important; background: {t['accent_soft']} !important;}}
+[data-testid="stFileUploaderDropzoneInstructions"] svg {{color: {t['accent']} !important; fill: {t['accent']} !important;}}
+[data-testid="stFileUploaderDropzoneInstructions"] small, [data-testid="stFileUploaderDropzoneInstructions"] span + small
+    {{color: {t['muted']} !important;}}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"], [data-testid="stCameraInputButton"] {{
+    background: {t['dark_btn']} !important; color: {t['dark_btn_text']} !important; border: none !important;
+    border-radius: 999px !important; font-weight: 700 !important; padding: 0.45rem 1.25rem !important; opacity: 1 !important;}}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"] *, [data-testid="stCameraInputButton"] * {{
+    color: {t['dark_btn_text']} !important; fill: {t['dark_btn_text']} !important;}}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"]:hover, [data-testid="stCameraInputButton"]:hover {{
+    background: {t['accent']} !important;}}
+[data-testid="stFileChipDeleteBtn"] button, [data-testid="stFileChips"] button[kind="borderlessIcon"] {{
+    background: transparent !important; color: {t['muted']} !important; border-radius: 999px !important;}}
+[data-testid="stFileChipDeleteBtn"] button:hover, [data-testid="stFileChips"] button[kind="borderlessIcon"]:hover {{
+    background: {t['accent_soft']} !important; color: {t['accent']} !important;}}
+[data-testid="stFileChipDeleteBtn"] button *, [data-testid="stFileChips"] button[kind="borderlessIcon"] * {{
+    color: inherit !important;}}
 div[data-baseweb="select"] > div {{background: {t['input_bg']} !important; border-color: {t['border']} !important;
     color: {t['text']} !important;}}
 div[data-baseweb="select"] input, div[data-baseweb="select"] span, div[data-baseweb="select"] svg {{color: {t['text']} !important;
@@ -145,6 +171,85 @@ div[data-baseweb="popover"] li:hover {{background: {t['soft']} !important;}}
 .ts-empty h3 {{margin: 0.3rem 0; color: {t['text']};}}
 .ts-log {{display: flex; justify-content: space-between; padding: 0.45rem 0; border-bottom: 1px dashed {t['border']};
     font-size: 0.92rem; color: {t['text']};}}
+
+/* nav */
+.st-key-nav [data-testid="stHorizontalBlock"] {{flex-wrap: nowrap !important;}}
+.st-key-nav [data-testid="stColumn"] {{min-width: 0 !important; width: auto !important; flex: 1 1 auto !important;}}
+.st-key-nav [data-testid="stColumn"]:last-child {{flex: 0 0 auto !important;}}
+.st-key-go_home button {{background: transparent; border-color: {t['border']}; padding: 0.3rem 0.95rem;}}
+
+/* ---------------- home ---------------- */
+@keyframes tsUp {{from {{opacity: 0; transform: translateY(18px);}} to {{opacity: 1; transform: none;}}}}
+@keyframes tsPulse {{0% {{box-shadow: 0 0 0 0 {t['accent']}88;}} 70% {{box-shadow: 0 0 0 9px {t['accent']}00;}}
+    100% {{box-shadow: 0 0 0 0 {t['accent']}00;}}}}
+@keyframes tsScroll {{to {{transform: translateX(-50%);}}}}
+.ts-up {{animation: tsUp .8s cubic-bezier(.2,.7,.2,1) both;}}
+.ts-eyebrow {{display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.35rem 0.9rem; border-radius: 999px;
+    background: {t['accent_soft']}; color: {t['accent']}; border: 1px solid {t['soft_border']}; font-weight: 700; font-size: 0.8rem;}}
+.ts-eyebrow i {{width: 8px; height: 8px; border-radius: 50%; background: {t['accent']}; animation: tsPulse 2s infinite;}}
+.ts-h1 {{font-size: clamp(2.4rem, 5.2vw, 3.6rem); font-weight: 800; letter-spacing: -1.8px; line-height: 1.03;
+    color: {t['text']}; margin: 1rem 0 0.9rem;}}
+.ts-h1 span {{background: linear-gradient(110deg, {t['accent']} 10%, {t['gold']} 95%); -webkit-background-clip: text;
+    background-clip: text; color: transparent;}}
+.ts-sub {{font-size: 1.07rem; line-height: 1.6; color: {t['muted']}; max-width: 31rem; margin-bottom: 1.3rem;}}
+.ts-sub b {{color: {t['text']}; font-weight: 700;}}
+.ts-ticks {{display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; color: {t['muted']}; font-size: 0.86rem; font-weight: 600;
+    margin-top: 0.9rem;}}
+.ts-ticks span::before {{content: "✓"; color: {t['accent']}; font-weight: 800; margin-right: 0.35rem;}}
+.st-key-cta_start button, .st-key-cta_band button {{background: {t['cta_bg']} !important; color: {t['cta_text']} !important;
+    border: none !important; padding: 0.8rem 1.9rem !important; font-size: 1.05rem; font-weight: 800;
+    box-shadow: 0 14px 30px {t['accent']}55; transition: transform .15s ease, box-shadow .15s ease;}}
+.st-key-cta_start button:hover, .st-key-cta_band button:hover {{transform: translateY(-2px);
+    box-shadow: 0 18px 36px {t['accent']}77; color: {t['cta_text']} !important;}}
+.st-key-cta_start button p, .st-key-cta_band button p {{font-size: 1.05rem !important; font-weight: 800 !important;}}
+.st-key-hero iframe {{border-radius: 28px;}}
+
+.ts-stats {{display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; margin: 1.2rem 0 0.6rem;}}
+.ts-stat {{background: {t['card']}; border: 1px solid {t['border']}; border-radius: 22px; padding: 1.05rem 1.1rem;
+    box-shadow: 0 10px 26px {t['shadow']};}}
+.ts-stat b {{display: block; font-size: 1.95rem; font-weight: 800; letter-spacing: -1px; color: {t['text']};}}
+.ts-stat b em {{font-style: normal; color: {t['accent']};}}
+.ts-stat span {{font-size: 0.82rem; color: {t['muted']}; line-height: 1.35; display: block;}}
+
+.ts-marquee {{overflow: hidden; margin: 0.35rem 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);}}
+.ts-track {{display: flex; gap: 0.6rem; width: max-content; animation: tsScroll 55s linear infinite;}}
+.ts-track.rev {{animation-direction: reverse; animation-duration: 65s;}}
+.ts-marquee:hover .ts-track {{animation-play-state: paused;}}
+.ts-mchip {{display: inline-flex; align-items: center; gap: 0.5rem; white-space: nowrap; padding: 0.5rem 1rem; border-radius: 999px;
+    background: {t['card']}; border: 1px solid {t['border']}; color: {t['text']}; font-weight: 600; font-size: 0.92rem;}}
+
+.ts-k {{color: {t['accent']}; font-weight: 800; font-size: 0.74rem; letter-spacing: 1.8px; text-transform: uppercase;
+    margin-top: 2.8rem;}}
+.ts-h2 {{font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 800; letter-spacing: -0.8px; color: {t['text']};
+    margin: 0.3rem 0 1.1rem; line-height: 1.15;}}
+.ts-grid3 {{display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem;}}
+.ts-step, .ts-feat {{background: {t['card']}; border: 1px solid {t['border']}; border-radius: 24px; padding: 1.25rem 1.2rem;
+    box-shadow: 0 10px 26px {t['shadow']}; transition: transform .2s ease, border-color .2s ease;}}
+.ts-step:hover, .ts-feat:hover {{transform: translateY(-4px); border-color: {t['accent']};}}
+.ts-step .num {{width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 1.1rem; color: {t['cta_text']}; background: linear-gradient(135deg, {t['accent']}, {t['gold']});
+    margin-bottom: 0.8rem;}}
+.ts-feat .ico {{width: 46px; height: 46px; border-radius: 15px; display: flex; align-items: center; justify-content: center;
+    font-size: 1.4rem; background: {t['accent_soft']}; margin-bottom: 0.75rem;}}
+.ts-step h4, .ts-feat h4 {{margin: 0 0 0.3rem; font-size: 1.04rem; font-weight: 800; color: {t['text']}; padding: 0;}}
+.ts-step p, .ts-feat p {{margin: 0; font-size: 0.9rem; line-height: 1.5; color: {t['muted']} !important;}}
+
+.st-key-band {{margin-top: 2.8rem; border-radius: 30px; padding: 2.2rem 1.6rem 1.8rem; text-align: center;
+    background: radial-gradient(600px 220px at 15% 0%, {t['accent']}44, transparent 70%),
+                radial-gradient(500px 220px at 90% 100%, {t['gold']}40, transparent 70%), {t['card']};
+    border: 1px solid {t['border']}; box-shadow: 0 16px 40px {t['shadow']}; align-items: center;}}
+.ts-band-h, .ts-band-p {{text-align: center;}}
+.ts-band-h {{font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800; letter-spacing: -0.8px; color: {t['text']}; margin: 0;}}
+.ts-band-p {{color: {t['muted']}; margin: 0.4rem 0 0.4rem;}}
+.ts-foot {{text-align: center; color: {t['muted']}; font-size: 0.78rem; margin-top: 1.6rem; line-height: 1.6;}}
+
+@media (max-width: 760px) {{
+  .st-key-hero iframe {{height: 380px !important;}}
+  .ts-stats {{grid-template-columns: repeat(2, 1fr);}}
+  .ts-grid3 {{grid-template-columns: 1fr;}}
+  .ts-h1 {{letter-spacing: -1.2px;}}
+}}
 </style>
 """
 
@@ -194,8 +299,41 @@ def fmt(v, unit="g"):
     return "–" if v is None else (f"{v:.0f}" if unit == "kcal" else f"{v:.1f}{unit}")
 
 
+@st.cache_data(show_spinner=False)
+def dish_table():
+    """class -> row of app_data/dish_info.csv. Read without loading TensorFlow, so the home page is instant."""
+    df = pd.read_csv(DISH_INFO_PATH)
+    return {r["class"]: {k: (None if pd.isna(v) else v) for k, v in r.items()} for _, r in df.iterrows()}
+
+
+def kcal_label(info):
+    """Same numbers the scanner shows: per serving when the serving size is reliable, else per 100 g."""
+    if ThaliScan.has_serving(info):
+        unit = info.get("serving_unit") or "serving"
+        return f"{float(info['kcal_100g']) * float(info['serving_g']) / 100:.0f} kcal / {unit}"
+    if ThaliScan.has_nutrition(info):
+        return f"{float(info['kcal_100g']):.0f} kcal / 100 g"
+    return None
+
+
+def go(page):
+    ss.page = page
+    ss.jump = True                  # scroll back to the top after switching
+
+
+def scroll_to_top():
+    if not ss.pop("jump", False):
+        return
+    ss.jump_n = ss.get("jump_n", 0) + 1
+    components.html(f"""<script>/* {ss.jump_n} */
+      const d = window.parent.document;
+      d.querySelectorAll('[data-testid="stMain"], [data-testid="stAppViewContainer"], .main').forEach(e => e.scrollTo(0, 0));
+      window.parent.scrollTo(0, 0);</script>""", height=0)
+
+
 # ------------------------------------------------------------------ state
 ss = st.session_state
+ss.setdefault("page", "home")
 ss.setdefault("log", [])
 ss.setdefault("goal", 2000)
 ss.setdefault("image_key", None)
@@ -207,15 +345,122 @@ if "dark" not in ss:            # start from the browser / phone setting
     except Exception:  # noqa: BLE001
         ss.dark = False
 
-# ------------------------------------------------------------------ header
-head_l, head_r = st.columns([4, 1.3], vertical_alignment="top")
-with head_r:
+# ------------------------------------------------------------------ nav (both pages)
+nav_l, nav_r = st.container(key="nav").columns([4, 1.3], vertical_alignment="center")
+with nav_r:
     with st.container(key="theme_toggle"):
         st.toggle("🌙 Dark", key="dark")
 T = THEMES["dark" if ss.dark else "light"]
-st.markdown(theme_css(T), unsafe_allow_html=True)
-head_l.markdown("<div class='ts-hello'>🥗 ThaliScan</div>"
-                "<div class='ts-title'>What's on your <span>plate</span> today?</div>", unsafe_allow_html=True)
+st.markdown(theme_css(T, ss.page), unsafe_allow_html=True)
+scroll_to_top()
+
+
+# ------------------------------------------------------------------ home page
+def hero_scene():
+    """The interactive 3D thali (three.js). Hover data comes from the same nutrition table the scanner uses."""
+    table = dish_table()
+    data = {}
+    for key in ("biryani", "chapati", "chana_masala", "palak_paneer", "paneer_masala", "gulab_jamun", "samosa",
+                "masala_papad"):
+        info = table.get(key, {})
+        data[key] = {"name": info.get("display_name") or key.replace("_", " ").title(), "diet": info.get("diet"),
+                     "kcal": kcal_label(info), "sub": "Scan a photo for macros + allergens"}
+    data["thali"] = {"name": "Steel thali", "diet": None, "kcal": None,
+                     "sub": "Whole thalis are one of the 38 dishes ThaliScan knows."}
+    theme = {"dark": ss.dark, "accent": T["accent"], "text": T["text"], "muted": T["muted"], "card": T["card"],
+             "border": T["border"]}
+    html = HERO_3D_PATH.read_text(encoding="utf-8")
+    return html.replace("/*__DATA__*/null", json.dumps(data)).replace("/*__THEME__*/null", json.dumps(theme))
+
+
+def home_page():
+    table = dish_table()
+    with st.container(key="hero"):
+        left, right = st.columns([1, 1.12], vertical_alignment="center", gap="large")
+        with left:
+            st.markdown(
+                "<div class='ts-up'><span class='ts-eyebrow'><i></i>CNN trained from scratch · 38 Indian dishes</span>"
+                "<div class='ts-h1'>Snap your plate.<br><span>Know your food.</span></div>"
+                "<div class='ts-sub'><b>ThaliScan</b> names the dish from one photo, flags veg or non-veg and common "
+                "allergens, and estimates calories for the portion you actually ate.</div></div>",
+                unsafe_allow_html=True)
+            st.button("Start scanning  →", key="cta_start", on_click=go, args=("scan",))
+            st.markdown("<div class='ts-ticks ts-up' style='animation-delay:.25s'><span>Camera or upload</span>"
+                        "<span>Free</span><span>Photos aren't saved</span></div>", unsafe_allow_html=True)
+        with right:
+            if HERO_3D_PATH.exists():
+                components.html(hero_scene(), height=470)
+            else:
+                st.markdown("<div style='font-size:9rem;text-align:center'>🍛</div>", unsafe_allow_html=True)
+
+    st.markdown(
+        "<div class='ts-stats ts-up' style='animation-delay:.35s'>"
+        "<div class='ts-stat'><b>38</b><span>Indian dishes learned, plus 'not food' and 'other food'</span></div>"
+        "<div class='ts-stat'><b>80.7<em>%</em></b><span>right on the first guess, on unseen test photos</span></div>"
+        "<div class='ts-stat'><b>90.8<em>%</em></b><span>precise when it's confident enough to name a dish</span></div>"
+        "<div class='ts-stat'><b>26.6<em>k</em></b><span>training photos, no pretrained weights</span></div>"
+        "</div>", unsafe_allow_html=True)
+
+    # dish marquee (pizzas are shown as one, like in the scanner)
+    names, seen = [], set()
+    for cls, info in table.items():
+        name, diet = (("Pizza", "either") if cls.endswith("_pizza") else (info.get("display_name"), info.get("diet")))
+        if name and name not in seen:
+            seen.add(name)
+            names.append((name, diet))
+    names.sort()
+    dot = {"veg": "#2e9e4f", "non-veg": "#d64532", "egg": "#e58a1f", "either": "#a07a3f"}
+
+    def chips(items):
+        one = "".join(f"<span class='ts-mchip'><span class='ts-dot' style='color:{dot.get(d, '#8a9781')}'></span>{n}"
+                      f"</span>" for n, d in items)
+        return one + one                     # doubled for a seamless loop
+
+    half = len(names) // 2
+    st.markdown("<div class='ts-k'>The menu</div><div class='ts-h2'>From aloo gobi to vada pav</div>"
+                f"<div class='ts-marquee'><div class='ts-track'>{chips(names[:half])}</div></div>"
+                f"<div class='ts-marquee'><div class='ts-track rev'>{chips(names[half:])}</div></div>",
+                unsafe_allow_html=True)
+
+    st.markdown(
+        "<div class='ts-k'>How it works</div><div class='ts-h2'>From photo to facts in one tap</div>"
+        "<div class='ts-grid3'>"
+        "<div class='ts-step'><div class='num'>1</div><h4>Snap or upload</h4>"
+        "<p>One dish, close up, in good light. The camera works right in your phone's browser.</p></div>"
+        "<div class='ts-step'><div class='num'>2</div><h4>The CNN takes a look</h4>"
+        "<p>A five-block convolutional network, trained from scratch on the Khana dataset, reads a 128 px "
+        "centre crop.</p></div>"
+        "<div class='ts-step'><div class='num'>3</div><h4>Get the facts</h4>"
+        "<p>Dish name, veg / non-veg, allergens and calories for your portion, from INDB and UK CoFID.</p></div>"
+        "</div>", unsafe_allow_html=True)
+
+    feats = [("🟢", "Veg / non-veg marker", "The familiar square-dot symbol, right under the dish name."),
+             ("⚠️", "Allergen heads-up", "Dairy, gluten, nuts and more, based on a typical recipe."),
+             ("🔥", "Calories per portion", "Tap − / + to match your serving. Macros update live."),
+             ("📊", "Daily calorie ring", "Add dishes to today and watch the ring fill toward your goal."),
+             ("🤔", "Knows when it doesn't know", "Non-food and unfamiliar dishes are flagged, not guessed."),
+             ("👆", "One-tap correction", "Wrong guess? Pick the right dish and the numbers follow.")]
+    st.markdown("<div class='ts-k'>Features</div><div class='ts-h2'>More than a name tag</div><div class='ts-grid3'>"
+                + "".join(f"<div class='ts-feat'><div class='ico'>{i}</div><h4>{h}</h4><p>{p}</p></div>"
+                          for i, h, p in feats) + "</div>", unsafe_allow_html=True)
+
+    with st.container(key="band"):
+        st.markdown("<div class='ts-band-h'>Hungry? Point your camera at a plate.</div>"
+                    "<div class='ts-band-p'>Works best with one dish per photo.</div>", unsafe_allow_html=True)
+        st.button("Start scanning  →", key="cta_band", on_click=go, args=("scan",))
+
+    st.markdown("<div class='ts-foot'>Nutrition: Indian Nutrient Databank (INDB 2024.11) and UK CoFID 2021 · "
+                "estimates, not dietary advice · predictions can be wrong</div>", unsafe_allow_html=True)
+
+
+if ss.page == "home":
+    home_page()
+    st.stop()
+
+# ------------------------------------------------------------------ scanner page
+with nav_l:
+    st.button("←  Home", key="go_home", on_click=go, args=("home",))
+st.markdown("<div class='ts-title'>What's on your <span>plate</span> today?</div>", unsafe_allow_html=True)
 
 if not MODEL_PATH.exists():
     st.error("The trained model is missing: models/thaliscan_cnn.keras. Run train.py first.")
@@ -424,12 +669,3 @@ if dish:
             st.rerun()
 
 today_card()
-
-with st.expander("About ThaliScan"):
-    st.markdown(
-        "- A convolutional neural network trained from scratch on 38 Indian dishes (Khana dataset), plus "
-        "'other food' and 'not food' examples. Chicken, margherita and paneer pizza are shown together as "
-        "'Pizza', because the model cannot reliably tell the toppings apart.\n"
-        "- Nutrition: Indian Nutrient Databank (INDB 2024.11) and UK CoFID 2021, per 100 g, checked for "
-        "plausibility. Diet and allergen tags come from typical recipes.\n"
-        "- Predictions can be wrong, especially for similar-looking dishes. Tap the right dish if it is.")

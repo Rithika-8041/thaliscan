@@ -332,7 +332,7 @@ def home_page():
             st.markdown(
                 "<div class='ts-up'><div class='ts-h1'>Snap your plate.<br><span>Know your food.</span></div>"
                 "<div class='ts-quip'>Your thali just got exposed — calories, allergens, macros and all. "
-                "No more eating in disguise. 🍛😂</div>"
+                "No more eating in disguise.</div>"
                 "<div class='ts-sub'><b>ThaliScan</b> names the dish from one photo, flags veg or non-veg and common "
                 "allergens, and estimates calories for the portion you actually ate.</div></div>",
                 unsafe_allow_html=True)
